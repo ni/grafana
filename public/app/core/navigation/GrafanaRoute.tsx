@@ -28,7 +28,7 @@ export function GrafanaRoute(props: Props) {
     cleanupDOM();
     navigationLogger('GrafanaRoute', false, 'Mounted', props.route);
     // NI fork: iframe route synchronization
-    window.parent.postMessage({ type: 'iframeNavigate' }, window.parent.location.origin);
+    syncParentRoute();
 
     return () => {
       navigationLogger('GrafanaRoute', false, 'Unmounted', props.route);
@@ -43,7 +43,7 @@ export function GrafanaRoute(props: Props) {
     reportPageview();
     navigationLogger('GrafanaRoute', false, 'Updated', props);
     // NI fork: iframe route synchronization
-    window.parent.postMessage({ type: 'iframeNavigate' }, window.parent.location.origin);
+    syncParentRoute();
   });
 
   navigationLogger('GrafanaRoute', false, 'Rendered', props.route);
@@ -87,6 +87,24 @@ export function GrafanaRouteWrapper({ route }: Pick<Props, 'route'>) {
 
   return <GrafanaRoute route={route} location={location} />;
 }
+
+// NI fork: Tells the iframe host to sync its route, but only for routes that belong to Grafana. A relative link such as
+// "../../locations/" goes through the Grafana router even though it leaves the app's base path ("/dashboardhost").
+// Treat it like a normal link by loading the URL. The iframe host then opens it in the top window.
+function syncParentRoute() {
+  const { pathname } = window.location;
+  const isGrafanaUrl = pathname === config.appSubUrl || pathname.startsWith(`${config.appSubUrl}/`);
+
+  if (!isGrafanaUrl) {
+    console.log(`Navigated to a location outside of Grafana. Expected to be hosted at "${config.appSubUrl}"`);
+    // Not `location.replace(location.href)`, which doesn't load the page if the URL has a hash.
+    window.location.reload();
+    return;
+  }
+
+  window.parent.postMessage({ type: 'iframeNavigate' }, window.parent.location.origin);
+}
+
 function getPageClasses(route: RouteDescriptor) {
   return route.pageClass ? route.pageClass.split(' ') : [];
 }

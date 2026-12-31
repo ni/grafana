@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import { lazy, ComponentType } from 'react';
 import { render } from 'test/test-utils';
 
-import { setEchoSrv } from '@grafana/runtime';
+import { config, setEchoSrv } from '@grafana/runtime';
 
 import { Echo } from '../services/echo/Echo';
 
@@ -66,5 +66,51 @@ describe('GrafanaRoute', () => {
 
     expect(await screen.findByRole('heading', { name: 'An unexpected error happened' })).toBeInTheDocument();
     expect(consoleError).toHaveBeenCalled();
+  });
+
+  // NI fork: iframe route synchronization
+  describe('iframe route synchronization', () => {
+    const originalLocation = window.location;
+    const originalAppSubUrl = config.appSubUrl;
+    const reload = jest.fn();
+    let postMessage: jest.SpyInstance;
+
+    function setupAtPath(pathname: string) {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: { origin: 'http://localhost', pathname, reload },
+      });
+      setup({});
+    }
+
+    beforeEach(() => {
+      config.appSubUrl = '/dashboardhost';
+      reload.mockClear();
+      postMessage = jest.spyOn(window.parent, 'postMessage').mockImplementation();
+      jest.spyOn(console, 'log').mockImplementation();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+      config.appSubUrl = originalAppSubUrl;
+      jest.restoreAllMocks();
+    });
+
+    it.each(['/dashboardhost', '/dashboardhost/d/123/my-dashboard'])(
+      'tells the iframe host to sync its route for %s',
+      (pathname) => {
+        setupAtPath(pathname);
+
+        expect(postMessage).toHaveBeenCalledWith({ type: 'iframeNavigate' }, 'http://localhost');
+        expect(reload).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['/locations/', '/dashboardhostother'])('loads %s as a normal page', (pathname) => {
+      setupAtPath(pathname);
+
+      expect(reload).toHaveBeenCalled();
+      expect(postMessage).not.toHaveBeenCalledWith({ type: 'iframeNavigate' }, expect.anything());
+    });
   });
 });
